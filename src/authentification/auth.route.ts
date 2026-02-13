@@ -1,8 +1,7 @@
-import {NextFunction ,Request, Response, Router} from 'express'
+import { NextFunction, Request, Response, Router } from 'express'
 import bcrypt from 'bcrypt'
 import jwt from 'jsonwebtoken'
-import {prisma} from "../database";
-
+import { prisma } from '../database'
 
 export const authRouter = Router()
 
@@ -50,7 +49,7 @@ authRouter.post('/sign-up', async (req: Request, res: Response) => {
         email: user.email,
       },
       process.env.JWT_SECRET as string,
-      { expiresIn: '7d' }
+      { expiresIn: '7d' },
     )
 
     // 6. Réponse
@@ -71,99 +70,94 @@ authRouter.post('/sign-up', async (req: Request, res: Response) => {
   }
 })
 
-
 authRouter.post('/sign-in', async (req: Request, res: Response) => {
-    const {email, password} = req.body
+  const { email, password } = req.body
 
-    try {
-        // 1. Vérifier que l'utilisateur existe
-        const user = await prisma.user.findUnique({
-            where: {email},
-        })
+  try {
+    // 1. Vérifier que l'utilisateur existe
+    const user = await prisma.user.findUnique({
+      where: { email },
+    })
 
-        if (!user) {
-            return res.status(401).json({error: 'Email ou mot de passe incorrect'})
-        }
-
-        // 2. Vérifier le mot de passe
-        const isPasswordValid = await bcrypt.compare(password, user.password)
-
-        if (!isPasswordValid) {
-            return res.status(401).json({error: 'Email ou mot de passe incorrect'})
-        }
-
-        // 3. Générer le JWT
-        const token = jwt.sign(
-            {
-                userId: user.id,
-                email: user.email,
-            },
-            process.env.JWT_SECRET as string,
-            {expiresIn: '7d'}, // Le token expire dans 7 jour
-        )
-
-        // 4. Retourner les info 
-        return res.status(200).json({
-            message: 'Inscription reusssi',
-            token,
-            user: {
-                id: user.id,
-                name: user.username,
-                email: user.email,
-            },
-        })
-    } catch (error) {
-        console.error('Erreur lors de la connexion:', error)
-        return res.status(500).json({error: 'Erreur serveur'})
+    if (!user) {
+      return res.status(401).json({ error: 'Email ou mot de passe incorrect' })
     }
+
+    // 2. Vérifier le mot de passe
+    const isPasswordValid = await bcrypt.compare(password, user.password)
+
+    if (!isPasswordValid) {
+      return res.status(401).json({ error: 'Email ou mot de passe incorrect' })
+    }
+
+    // 3. Générer le JWT
+    const token = jwt.sign(
+      {
+        userId: user.id,
+        email: user.email,
+      },
+      process.env.JWT_SECRET as string,
+      { expiresIn: '7d' }, // Le token expire dans 7 jour
+    )
+
+    // 4. Retourner les info
+    return res.status(200).json({
+      message: 'Inscription reusssi',
+      token,
+      user: {
+        id: user.id,
+        name: user.username,
+        email: user.email,
+      },
+    })
+  } catch (error) {
+    console.error('Erreur lors de la connexion:', error)
+    return res.status(500).json({ error: 'Erreur serveur' })
+  }
 })
-    
+
 // Étendre le type Request pour ajouter userId
-    declare global {
-        namespace Express {
-            interface Request {
-                userId?: number
-            }
-        }
+declare global {
+  namespace Express {
+    interface Request {
+      userId?: number
+    }
+  }
+}
+
+export const authenticateToken = (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  // 1. Récupérer le token depuis l'en-tête Authorization
+  const authHeader = req.headers.authorization
+  const token = authHeader?.split(' ')[1]
+
+  if (!token) {
+    return res.status(401).json({ error: 'Token manquant' })
+  }
+
+  try {
+    // 2. Vérifier et décoder le token
+    const decoded = jwt.verify(token, process.env.JWT_SECRET as string) as {
+      userId: number
+      email: string
     }
 
-    export const authenticateToken = (
-    req: Request,
-    res: Response,
-     next: NextFunction
-    ) => {
-
-    // 1. Récupérer le token depuis l'en-tête Authorization
-    const authHeader = req.headers.authorization
-    const token = authHeader?.split(' ')[1] 
-
-    if (!token) {
-        return res.status(401).json({ error: 'Token manquant' })
+    // 3. Ajouter userId à la requête pour l'utiliser dans les routes
+    req.user = {
+      userId: decoded.userId,
+      email: decoded.email,
     }
 
-    try {
-        // 2. Vérifier et décoder le token
-        const decoded = jwt.verify(
-        token,
-        process.env.JWT_SECRET as string
-        ) as {
-        userId: number
-        email: string
-        }
-
-        // 3. Ajouter userId à la requête pour l'utiliser dans les routes
-        req.user = {
-        userId: decoded.userId,
-        email: decoded.email,
-        }
-
-        // 4. Passer au prochain middleware ou à la route
-        return next()
-    } catch (error) {
-        return res.status(401).json({
-        error: 'Token invalide ou expiré',
-        })
-    }
-    }
+    // 4. Passer au prochain middleware ou à la route
+    return next()
+  } catch (error) {
+    return res.status(401).json({
+      error: 'Token invalide ou expiré',
+    })
+  }
+}
 
 export default authRouter
